@@ -9,12 +9,34 @@ from sqlalchemy.exc import DatabaseError, IntegrityError
 from sqlalchemy.orm import Session as OrmSession
 
 from app.db.models import Session, Todo, User
+from app.schemas.auth import CredentialsInput
+from app.schemas.todo import TodoCreateInput
 
 pytestmark = pytest.mark.integration
 
 
 def make_user(username: str = "alice") -> User:
     return User(username=username, password_hash="argon2id-placeholder")
+
+
+def test_validated_input_round_trip(db_session: OrmSession) -> None:
+    """REQ-D-001, REQ-D-002, REQ-T-002: normalized maxima fit DB constraints."""
+    credentials = CredentialsInput.model_validate(
+        {"username": " " + "A" * 30 + "\u3000", "password": "x" * 12}
+    )
+    data = TodoCreateInput(
+        title="\t" + "😀" * 100, description="e\u0301" * 499 + "\r\n "
+    )
+    user = make_user(credentials.username)
+    todo = Todo(user=user, title=data.title, description=data.description)
+    db_session.add(todo)
+    db_session.flush()
+    db_session.refresh(user)
+    db_session.refresh(todo)
+    assert user.username == "a" * 30
+    assert todo.title == "😀" * 100
+    assert todo.description == "e\u0301" * 499 + "\n "
+    assert todo.status == "incomplete"
 
 
 def make_todo(user: User, title: str = "Todo") -> Todo:
