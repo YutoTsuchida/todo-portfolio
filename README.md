@@ -80,7 +80,11 @@ docker compose logs --tail=50 frontend backend db
 
 - `/health/live`はDBに接続せず200と`{"status":"ok"}`を返します。
 - `/health/ready`はDBへの`SELECT 1`成功時200、接続不能時503と`{"status":"unavailable"}`を返します。接続先・例外詳細は返しません。
-- `/api/v1/not-implemented`はBackend由来の404 JSON `{"detail":"Not Found"}`が期待値です。`/api`のPathは書き換えずProxyします。確認のための仮APIは追加していません。
+- `/api/v1/not-implemented`は404と `{"error":{"code":"NOT_FOUND","message":"指定されたページが見つかりません。","request_id":"…"}}` を返します。`curl -i`で、本文のIDが応答ヘッダーの`X-Request-ID`と一致することを確認できます。IDはサーバーがリクエストごとに生成するUUIDv4です。`/api`のPathは書き換えずProxyします。
+- healthは従来の本文とステータスを返し、IDは応答ヘッダーで確認できます。共通エラーには`Cache-Control: no-store`を設定します。422では修正できる既知の項目がある場合にだけ、`error.fields`に項目名と日本語メッセージを返します。
+- 後続のJSON入力APIは`app.core.json_route.json_router()`に登録すると、UTF-8の本文解析とOpenAPIの422定義を共有できます。業務上のエラーは`AppError(ErrorCode.…)`で指定します。ミドルウェアからは`error_response(request_id, error)`を直接返せます。
+- パス・クエリの検証にも`json_router()`を使用できます。通常のルーターで検証する場合は`responses={422: {"model": ErrorEnvelope}}`を指定してください。本番アプリのOpenAPIを調べるテストでFastAPI既定の422定義が残った操作を検出します。
+- 429を返すときはサーバーが決めた非負整数秒を`AppError(ErrorCode.RATE_LIMITED, retry_after=秒数)`に渡します。`HTTPException(429)`を使う箇所では、同じ秒数を事前に`request.state.retry_after`に設定してください。待機秒数の設定不備は共通500として記録されます。
 - DB停止時の確認は`docker compose stop db`後にreadyが503、liveが200となることを確認し、`docker compose start db`後にreadyが200へ戻ることを確認します。
 
 ```sh
